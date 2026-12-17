@@ -1173,13 +1173,15 @@ dialog#commandDialog::backdrop { background: #0009; backdrop-filter: blur(4px); 
 .audit-file { cursor:pointer; white-space:nowrap; }
 .audit-settings { display:flex; gap:14px; align-items:end; flex-wrap:wrap; }
 .audit-settings label { display:grid; gap:5px; color:var(--text-muted); font-size:.8rem; }
-.audit-settings input, .audit-settings select, .audit-search { color:var(--text); background:var(--surface-sunken); border:1px solid var(--line-strong); border-radius:var(--radius-sm); padding:9px 10px; }
+.audit-settings input, .audit-settings select, .audit-sort select, .audit-search { color:var(--text); background:var(--surface-sunken); border:1px solid var(--line-strong); border-radius:var(--radius-sm); padding:9px 10px; }
 .audit-settings input { width:105px; }
 .audit-muted { color:var(--text-muted); font-size:.85rem; }
 .audit-message { color:var(--text-muted); font-size:.86rem; min-height:1.4em; margin:14px 0; }
 .audit-workspace { display:grid; grid-template-columns:minmax(260px, 370px) minmax(0, 1fr); gap:16px; align-items:start; }
 .audit-list-panel, .audit-detail { border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); min-width:0; }
 .audit-section-head { padding:18px 18px 10px; }
+.audit-sort { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin:0 18px 8px; color:var(--text-muted); font-size:.85rem; }
+.audit-sort select { flex:1 1 auto; max-width:100%; }
 .audit-search { display:block; width:calc(100% - 36px); margin:0 18px 8px; }
 .audit-timeline { max-height:75vh; overflow:auto; padding:4px 10px 12px; }
 .audit-call { width:100%; position:relative; display:flex; text-align:left; gap:12px; border:1px solid transparent; border-radius:var(--radius-sm); padding:12px 10px; color:var(--text); background:transparent; cursor:pointer; font:inherit; }

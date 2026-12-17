@@ -47,7 +47,9 @@ sense. <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> runs the current tool.
 ## Audit log viewer
 
 Open **Audit Log Viewer** and select an `.xlsx` or comma-delimited `.csv` audit export. The viewer reconstructs
-split fields in memory and presents API calls in timestamp order. Filter the timeline
+split fields in memory and shows the oldest calls first. Use **Sort by** to switch
+between timestamp (oldest or newest first) and operation name (A–Z or Z–A).
+Calls with the same operation name stay in chronological order. Filter the timeline
 by operation, service, status or identifier, select a call to see its metadata, and
 open its FE or bank request and response fields in a formatted JSON viewer. Non-JSON
 fields are shown as raw text. All processing happens locally in the browser.

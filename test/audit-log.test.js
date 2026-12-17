@@ -53,6 +53,41 @@ test('timeline sorts timestamps and keeps source payloads attached to each call'
   assert.equal(timeline[1].status, '500');
 });
 
+test('timestamp sorting keeps ties in source order and unknown times last in both directions', async () => {
+  const { auditTimeline, sortAuditTimeline } = await import('../public/lib/audit-log.js');
+  const calls = auditTimeline({
+    header: ['Audit_Log_ID', 'Journey_Ref_No', 'Created_On', 'Operation_Type'],
+    records: [
+      ['1', '2', 'invalid', 'B'],
+      ['2', '2', '2026-10-29 19:30:00+05:30', 'Z'],
+      ['3', '2', '2026-10-29 14:01:00Z', 'C'],
+      ['4', '2', '2026-10-29 14:00:00Z', 'A'],
+      ['5', '2', '', 'D'],
+    ],
+  }, 'time-desc');
+  assert.deepEqual(calls.map(call => call.auditId), ['3', '2', '4', '1', '5']);
+  sortAuditTimeline(calls, 'operation-asc');
+  sortAuditTimeline(calls, 'time-asc');
+  assert.deepEqual(calls.map(call => call.auditId), ['2', '4', '3', '1', '5']);
+});
+
+test('operation sorting groups names case-insensitively, oldest first, with unnamed calls last', async () => {
+  const { readAuditCsv, auditTimeline, sortAuditTimeline } = await import('../public/lib/audit-log.js');
+  const parsed = readAuditCsv([
+    'Audit_Log_ID,Journey_Ref_No,Operation_Type,Created_On',
+    '1,2,Save,2026-10-29 14:02:00Z',
+    '2,2,Fetch,2026-10-29 14:04:00Z',
+    '3,2,save,2026-10-29 14:01:00Z',
+    '4,2,,2026-10-29 14:00:00Z',
+    '5,2,SAVE,',
+  ].join('\n'));
+  const calls = auditTimeline(parsed, 'operation-asc');
+  assert.deepEqual(calls.map(call => call.auditId), ['2', '3', '1', '5', '4']);
+  sortAuditTimeline(calls, 'operation-desc');
+  assert.deepEqual(calls.map(call => call.auditId), ['3', '1', '5', '2', '4']);
+  for (const call of calls) assert.equal(call.row, parsed.records[call.order]);
+});
+
 test('viewer reads original split exports with complete payloads', async () => {
   const { readAuditWorkbook } = await import('../public/lib/audit-log.js');
   const input = await csvRowsToXlsx([header, ['1','2','abcde'], ['fghij'], ['kl','response','tail']], { forceText: true });
