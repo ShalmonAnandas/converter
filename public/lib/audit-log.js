@@ -165,15 +165,38 @@ export async function readAuditWorkbook(buffer, { sheet = 1, chunkSize = 32759 }
   return { ...result, sheetName: book.sheetNames[book.active] };
 }
 
-export function auditTimeline({ header, records }) {
+const operationNames = new Intl.Collator('en', { sensitivity: 'accent', numeric: true });
+
+// Reorder only the timeline. Each call retains its source row and selection ID.
+export function sortAuditTimeline(calls, sort = 'time-asc') {
+  const byName = sort === 'operation-asc' || sort === 'operation-desc';
+  return calls.sort((a, b) => {
+    if (byName) {
+      if (Boolean(a.operation) !== Boolean(b.operation)) return a.operation ? -1 : 1;
+      const name = operationNames.compare(a.operation, b.operation);
+      if (name) return sort === 'operation-desc' ? -name : name;
+    }
+    // Repeated operations stay chronological. Unknown times always come last.
+    const missingA = Number.isNaN(a.time), missingB = Number.isNaN(b.time);
+    if (missingA !== missingB) return missingA ? 1 : -1;
+    const time = sort === 'time-desc' ? b.time - a.time : a.time - b.time;
+    return time || a.order - b.order;
+  });
+}
+
+export function auditTimeline({ header, records }, sort) {
   const index = name => header.findIndex(h => h.toLowerCase() === name.toLowerCase());
   const value = (row, name) => row[index(name)] ?? '';
-  return records.map((row, order) => ({ row, order, operation: value(row, 'Operation_Type'), timestamp: value(row, 'Created_On'), service: value(row, 'Service_Name'), status: value(row, 'Status_Code'), message: value(row, 'Status_Message'), auditId: row[0], journey: row[1] }))
-    .sort((a, b) => {
-      const time = item => Date.parse(item.timestamp.replace(' ', 'T'));
-      const x = time(a), y = time(b);
-      return Number.isNaN(x) ? (Number.isNaN(y) ? a.order - b.order : 1) : Number.isNaN(y) ? -1 : x - y || a.order - b.order;
-    });
+  const calls = records.map((row, order) => {
+    const timestamp = value(row, 'Created_On');
+    return {
+      row, order, timestamp, time: Date.parse(timestamp.replace(' ', 'T')),
+      operation: value(row, 'Operation_Type'), service: value(row, 'Service_Name'),
+      status: value(row, 'Status_Code'), message: value(row, 'Status_Message'),
+      auditId: row[0], journey: row[1],
+    };
+  });
+  return sortAuditTimeline(calls, sort);
 }
 
 // Indent JSON tokens without parsing and reserializing values (which can change

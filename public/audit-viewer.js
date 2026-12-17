@@ -1,4 +1,4 @@
-import { readAuditWorkbook, readAuditCsv, decodeAuditCsv, auditTimeline, formatPayload } from './lib/audit-log.js';
+import { readAuditWorkbook, readAuditCsv, decodeAuditCsv, auditTimeline, sortAuditTimeline, formatPayload } from './lib/audit-log.js';
 
 const PAYLOADS = [ ['FE_Request', 'FE request'], ['FE_Response', 'FE response'], ['Bank_API_Request', 'BE request'], ['Bank_API_Response', 'BE response'] ];
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -21,6 +21,14 @@ export function createAuditViewer(root) {
     <div class="audit-workspace" data-workspace hidden>
       <section class="audit-list-panel" aria-label="API call timeline">
         <div class="audit-section-head"><div><h2>Timeline</h2><span data-count class="audit-muted"></span></div></div>
+        <label class="audit-sort">Sort by
+          <select data-sort>
+            <option value="time-asc">Timestamp · Oldest first</option>
+            <option value="time-desc">Timestamp · Newest first</option>
+            <option value="operation-asc">Operation name · A–Z</option>
+            <option value="operation-desc">Operation name · Z–A</option>
+          </select>
+        </label>
         <input class="audit-search" data-search type="search" placeholder="Filter operation, service, status, ID…" aria-label="Filter timeline">
         <div class="audit-timeline" data-timeline></div>
       </section>
@@ -39,7 +47,7 @@ export function createAuditViewer(root) {
   function renderTimeline() {
     const term = $('[data-search]').value.trim().toLowerCase();
     const filtered = records.filter(item => [item.operation, item.timestamp, item.service, item.status, item.message, item.auditId, item.journey].some(v => String(v).toLowerCase().includes(term)));
-    $('[data-count]').textContent = `${filtered.length} of ${records.length} calls · oldest first`;
+    $('[data-count]').textContent = `${filtered.length} of ${records.length} calls`;
     $('[data-timeline]').innerHTML = filtered.length ? filtered.map(item => `
       <button type="button" class="audit-call" data-record="${item.order}" aria-pressed="${item.order === selected}">
         <span class="audit-dot" aria-hidden="true"></span><span class="audit-call-content">
@@ -84,7 +92,7 @@ export function createAuditViewer(root) {
         source = parsed.sheetName;
       }
       if (token !== generation) return;
-      header = parsed.header; records = auditTimeline(parsed);
+      header = parsed.header; records = auditTimeline(parsed, $('[data-sort]').value);
       $('[data-search]').value = '';
       $('[data-workspace]').hidden = false;
       message(`${source} · ${records.length} calls · ${parsed.continuations} continuation rows reconstructed`);
@@ -95,6 +103,11 @@ export function createAuditViewer(root) {
   $('input[type=file]').addEventListener('change', event => { file = event.target.files[0] ?? null; $('[data-filename]').textContent = file?.name ?? 'No file selected'; if (file) load(); });
   $('[data-reload]').addEventListener('click', load);
   $('[data-search]').addEventListener('input', renderTimeline);
+  $('[data-sort]').addEventListener('change', event => {
+    sortAuditTimeline(records, event.target.value);
+    renderTimeline();
+    $('[data-timeline]').scrollTop = 0;
+  });
   $('[data-timeline]').addEventListener('click', event => {
     const button = event.target.closest('[data-record]');
     if (button) { const item = records.find(r => r.order === Number(button.dataset.record)); if (item) renderDetail(item); }
