@@ -1578,3 +1578,44 @@ dialog#commandDialog, .audit-dialog {
 @media (prefers-reduced-motion: reduce) {
   .pulse { animation: none; }
 }
+
+
+/* The optional light theme keeps the same terminal-green identity. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eef0e8;
+  --bg-elevated: #f5f7ef;
+  --surface: #fbfcf7;
+  --surface-hover: #e9eedf;
+  --surface-sunken: #f0f3e9;
+  --line: #d3d9ca;
+  --line-strong: #aab69a;
+  --text: #171c13;
+  --text-muted: #485143;
+  --text-faint: #66715e;
+  --accent: #456d12;
+  --accent-strong: #36580b;
+  --accent-ink: #fff;
+  --accent-soft: #456d1216;
+  --accent-line: #456d1250;
+  --good: #456d12;
+  --good-soft: #456d1216;
+  --bad: #b33e32;
+  --bad-soft: #b33e3214;
+  --shadow: 0 20px 55px #202a1518;
+}
+:root[data-theme="light"] body {
+  background: radial-gradient(ellipse at 82% 0%, #456d120a, transparent 36rem), var(--bg);
+}
+:root[data-theme="light"] .topbar { background: #eef0e8ed; }
+:root[data-theme="light"] .sidebar { background: #e8ece1; }
+:root[data-theme="light"] .hero {
+  background: radial-gradient(ellipse at 78% 48%, #456d1210, transparent 46%), linear-gradient(180deg, #f6f8f0, #eef0e8 80%);
+}
+:root[data-theme="light"] .tool-card { background: linear-gradient(145deg, #fbfcf7, #f0f3e9); }
+:root[data-theme="light"] .pane { background: #fbfcf7; }
+:root[data-theme="light"] .pane-head { background: #f0f3e9; }
+:root[data-theme="light"] .pane textarea { color: #20271b; background: linear-gradient(#1c2b1207 1px, transparent 1px); }
+:root[data-theme="light"] #outputArea { color: #36580b; }
+:root[data-theme="light"] .button.primary { color: #fff; }
+:root[data-theme="light"] .toast { background: #456d12; color: #fff; }
