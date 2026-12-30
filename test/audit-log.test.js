@@ -158,3 +158,22 @@ test('CSV parsing retains a carriage return inside a quoted final field', async 
   const { parseCsv } = await import('../public/lib/csv.js');
   assert.deepEqual(parseCsv('a,"last\r"\r\n'), [['a','last\r']]);
 });
+
+test('tracks a field through the timeline and reports where it changes', async () => {
+  const { trackField, fieldValues, auditTimeline } = await import('../public/lib/audit-log.js');
+  const header = ['Audit_Log_ID', 'Journey_Ref_No', 'Created_On', 'Operation_Type', 'FE_Request', 'FE_Response', 'Bank_API_Request', 'Bank_API_Response'];
+  const records = [
+    ['1', '9', '2026-12-29 10:41:02', 'start', '{"a":1}', '', '', ''],
+    ['2', '9', '2026-12-29 10:41:03', 'profile', '', '', '', '{"profile":{"mobile":"98"}}'],
+    ['3', '9', '2026-12-29 10:41:04', 'save', '{"stage":"x"}', '', '', ''],
+    ['4', '9', '2026-12-29 10:41:05', 'empty', '', '', '', ''],
+    ['5', '9', '2026-12-29 10:41:06', 'save', '{"mobile":"97"}', '', '', ''],
+  ];
+  const calls = auditTimeline({ header, records });
+  const tracked = trackField(calls, header, 'mobile');
+  assert.deepEqual(tracked.events.map(e => [e.order, e.event]), [[1, 'first'], [2, 'dropped'], [4, 'returned']]);
+  assert.equal(tracked.byOrder.get(1).where, 'Bank_API_Response');
+  assert.equal(tracked.byOrder.has(3), false);
+  assert.deepEqual(fieldValues('mobile=12, name: "x"', 'mobile'), ['12']);
+  assert.deepEqual(fieldValues('{"a":{"b":[{"b":2}]}}', 'b'), ['[{"b":2}]', '2']);
+});

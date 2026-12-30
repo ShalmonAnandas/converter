@@ -228,3 +228,62 @@ export function formatPayload(raw) {
   }
   return { text: result, valid: true };
 }
+
+export const AUDIT_PAYLOADS = ['FE_Request', 'FE_Response', 'Bank_API_Request', 'Bank_API_Response'];
+
+/** Finds every value stored under `key` anywhere in a JSON payload (or a key/value pair in raw text). */
+export function fieldValues(raw, key) {
+  if (!raw || !key) return [];
+  const found = [];
+  try {
+    const walk = node => {
+      if (Array.isArray(node)) node.forEach(walk);
+      else if (node && typeof node === 'object') {
+        for (const [name, value] of Object.entries(node)) {
+          if (name === key) found.push(typeof value === 'string' ? value : JSON.stringify(value));
+          walk(value);
+        }
+      }
+    };
+    walk(JSON.parse(raw));
+    return found;
+  } catch {
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`["']?${escaped}["']?\\s*[:=]\\s*("([^"\\\\]|\\\\.)*"|[^,}\\s]+)`, 'g');
+    for (const match of raw.matchAll(pattern)) found.push(match[1].replace(/^"|"$/g, ''));
+    return found;
+  }
+}
+
+/**
+ * Follows one field through calls in their current order. Each call gets
+ * `{ present, value, where, event }`, where event is one of `first`,
+ * `changed`, `dropped`, `returned` or null. A call with no payloads at all
+ * says nothing about the field and is skipped.
+ */
+export function trackField(calls, header, key, payloads = AUDIT_PAYLOADS) {
+  const index = name => header.findIndex(h => h.toLowerCase() === name.toLowerCase());
+  const columns = payloads.map(name => [name, index(name)]).filter(([, i]) => i >= 0);
+  const byOrder = new Map();
+  let seen = false, missing = false, last;
+  const events = [];
+  for (const call of calls) {
+    const raws = columns.map(([name, i]) => [name, call.row[i] ?? '']).filter(([, raw]) => raw);
+    if (!raws.length) continue;
+    let value, where = null;
+    for (const [name, raw] of raws) {
+      const values = fieldValues(raw, key);
+      if (values.length) { value = values[0]; where = name; break; }
+    }
+    const present = where !== null;
+    let event = null;
+    if (present && !seen) event = 'first';
+    else if (present && missing) event = 'returned';
+    else if (present && value !== last) event = 'changed';
+    else if (!present && seen && !missing) event = 'dropped';
+    if (present) { seen = true; missing = false; last = value; } else if (seen) missing = true;
+    byOrder.set(call.order, { present, value, where, event });
+    if (event) events.push({ order: call.order, event, value, where });
+  }
+  return { key, byOrder, events };
+}

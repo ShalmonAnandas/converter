@@ -70,11 +70,15 @@ export function fromNdjson(input, indent = "2") {
 
 /* ----------------------------------------------------------------- diff -- */
 
-export function jsonDiff(left, right) {
-  const a = JSON.parse(left);
-  const b = JSON.parse(right);
+/** Lists every structural change between two JSON documents, by path. */
+export function jsonChanges(left, right) {
   const changes = [];
-  compare(a, b, "$", changes);
+  compare(JSON.parse(left), JSON.parse(right), "$", changes);
+  return changes;
+}
+
+export function jsonDiff(left, right) {
+  const changes = jsonChanges(left, right);
   if (changes.length === 0) return "The two documents are structurally identical.";
   const counts = changes.reduce((totals, change) => ({ ...totals, [change.kind]: (totals[change.kind] || 0) + 1 }), {});
   const header = `${changes.length} difference${changes.length === 1 ? "" : "s"} · ${Object.entries(counts).map(([kind, count]) => `${count} ${kind}`).join(" · ")}`;
@@ -114,6 +118,82 @@ function compare(left, right, path, changes) {
     if (!(key in left)) changes.push({ kind: "added", path: child, right: right[key] });
     else if (!(key in right)) changes.push({ kind: "removed", path: child, left: left[key] });
     else compare(left[key], right[key], child, changes);
+  }
+}
+
+function childPath(path, key) {
+  return typeof key === "number" ? `${path}[${key}]` : /^[A-Za-z_$][\w$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`;
+}
+
+/**
+ * Maps each path in a JSON text (named as jsonChanges names them) to where its
+ * value sits: { start, end } of the value and, for object members, keyStart.
+ * Returns null when the text is not valid JSON.
+ */
+export function jsonValueSpans(text) {
+  const spans = new Map();
+  let index = 0;
+  const space = () => { while (index < text.length && /\s/.test(text[index])) index++; };
+  const fail = () => { throw new Error("invalid"); };
+  const string = () => {
+    const start = index;
+    index++;
+    while (index < text.length && text[index] !== '"') index += text[index] === "\\" ? 2 : 1;
+    if (text[index] !== '"') fail();
+    index++;
+    return JSON.parse(text.slice(start, index));
+  };
+  const value = (path, keyStart) => {
+    space();
+    const start = index;
+    const character = text[index];
+    if (character === "{") {
+      index++;
+      space();
+      if (text[index] === "}") index++;
+      else {
+        for (;;) {
+          space();
+          if (text[index] !== '"') fail();
+          const memberStart = index;
+          const key = string();
+          space();
+          if (text[index] !== ":") fail();
+          index++;
+          value(childPath(path, key), memberStart);
+          space();
+          if (text[index] === ",") { index++; continue; }
+          if (text[index] === "}") { index++; break; }
+          fail();
+        }
+      }
+    } else if (character === "[") {
+      index++;
+      space();
+      if (text[index] === "]") index++;
+      else {
+        for (let item = 0; ; item++) {
+          value(childPath(path, item));
+          space();
+          if (text[index] === ",") { index++; continue; }
+          if (text[index] === "]") { index++; break; }
+          fail();
+        }
+      }
+    } else if (character === '"') string();
+    else {
+      const match = /^(?:-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(text.slice(index, index + 400));
+      if (!match) fail();
+      index += match[0].length;
+    }
+    spans.set(path, { start, end: index, keyStart: keyStart ?? start });
+  };
+  try {
+    value("$");
+    space();
+    return index === text.length ? spans : null;
+  } catch {
+    return null;
   }
 }
 
