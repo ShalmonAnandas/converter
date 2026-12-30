@@ -1122,7 +1122,10 @@ dialog#commandDialog::backdrop { background: rgb(0 0 0 / 0.5); }
 
 /* Phones: the rail becomes a bottom tab bar and nothing slides over content. */
 @media (max-width: 767px) {
-  .file-steps { grid-template-columns: minmax(0, 1fr); padding: 12px 14px 0; gap: 8px; }
+  .file-steps { grid-template-columns: minmax(0, 1fr); padding: 12px 14px 0; gap: 6px; }
+  .file-steps li { padding: 7px 10px; }
+  .file-steps li[data-state="done"] small { display: none; }
+  .file-steps li[data-step="format"][data-state="done"] { display: none; }
   :root { --statusbar: 0px; }
   body { font-size: 14px; padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; padding: 0 12px; height: 56px; }
