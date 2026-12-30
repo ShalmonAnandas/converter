@@ -6,6 +6,9 @@ import { formatBytes } from "./lib/bytes.js";
 import { detectText, detectFile, suggestTools } from "./lib/detect.js";
 import { createAuditViewer } from "./audit-viewer.js";
 import { icon, hydrateIcons, categoryStyle } from "./icons.js";
+import { highlightHtml, languageFor, HIGHLIGHT_LIMIT } from "./lib/highlight.js";
+import { jsonChanges, jsonValueSpans } from "./lib/json.js";
+import { parseCsv, detectDelimiter } from "./lib/csv.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -66,6 +69,14 @@ const dom = {
   tabbar: $("#tabbar"),
   dropOverlay: $("#dropOverlay"),
   toast: $("#toast"),
+  sendButton: $("#sendButton"),
+  fileSteps: $("#fileSteps"),
+  stepSource: $("#stepSource"),
+  stepFormat: $("#stepFormat"),
+  stepResult: $("#stepResult"),
+  stepDownload: $("#stepDownload"),
+  tablePreview: $("#tablePreview"),
+  sendMenu: $("#sendMenu"),
 };
 
 const auditViewer = createAuditViewer($("#auditViewer"));
@@ -354,8 +365,82 @@ function renderActions() {
   dom.actionBar.hidden = false;
   dom.actionBar.innerHTML = tool.actions.map((action) => `
     <button class="action-pill" type="button" data-action="${escapeHtml(action)}" aria-pressed="${action === state.action}">
-      ${escapeHtml(action.replace(/^\w/, (letter) => letter.toUpperCase()))}
+      ${actionLabel(action)}
     </button>`).join("");
+}
+
+const FORMAT_WORDS = new Set(["csv", "xlsx", "docx", "markdown", "pdf", "base64", "json", "xml", "yaml", "toml", "png", "jpeg", "webp", "html"]);
+
+/** "csv to xlsx" reads as CSV → XLSX in the file layout; other actions keep their words. */
+function actionLabel(action) {
+  const match = /^(.+?) to (.+)$/.exec(action);
+  const nice = (part) => part.split(" ").map((word) => (FORMAT_WORDS.has(word) ? word.toUpperCase() : word)).join(" ").replace(/^\w/, (letter) => letter.toUpperCase());
+  if (fileMode(state.tool) && match) return `${escapeHtml(nice(match[1]))} <span class="arrow" aria-hidden="true">→</span><span class="visually-hidden"> to </span> ${escapeHtml(nice(match[2]))}`;
+  return escapeHtml(action.replace(/^\w/, (letter) => letter.toUpperCase()));
+}
+
+/* ------------------------------------------------------------- file layout */
+// Tools that take a file get three steps: choose it, pick the conversion, download.
+
+function fileMode(tool) {
+  return Boolean(tool?.input.accept) && tool.id !== "audit-logs";
+}
+
+function renderFileSteps() {
+  const tool = state.tool;
+  const on = fileMode(tool);
+  dom.fileSteps.hidden = !on;
+  dom.workbench.dataset.mode = on ? "file" : "text";
+  if (!on) return;
+  const typed = !inputHidden(tool, state.action) && dom.inputArea.value.trim();
+  const source = state.file ? "done" : typed ? "done" : "current";
+  const accepts = tool.input.accept === "*/*" ? "any file" : tool.input.accept.split(",").filter((part) => part.startsWith(".")).join(", ");
+  dom.stepSource.textContent = state.file
+    ? `${state.file.name} · ${formatBytes(state.file.size)}`
+    : typed ? `Using the text in the editor, or drop ${accepts}` : `Drop ${accepts} anywhere on the page`;
+  dom.stepFormat.textContent = state.action ? actionLabel(state.action).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").replace(" → to ", " → ") : tool.name;
+  const ready = Boolean(state.download) || Boolean(dom.outputArea.value.trim());
+  const name = state.download?.name ?? tool.output.filename;
+  const size = state.download?.blob?.size;
+  dom.stepResult.textContent = ready ? `${name}${size ? ` · ${formatBytes(size)}` : ""}` : "Your result appears here";
+  dom.stepDownload.disabled = !ready;
+  const steps = dom.fileSteps.querySelectorAll("li");
+  steps[0].dataset.state = source;
+  steps[1].dataset.state = source === "done" ? (ready ? "done" : "current") : "";
+  steps[2].dataset.state = ready ? "current" : "";
+}
+
+/** Rows for a table preview: CSV read back from a workbook, or the CSV going into one. */
+function tableRowsFor(payload) {
+  const tool = state.tool;
+  if (!fileMode(tool)) return null;
+  let source = null;
+  let caption = "";
+  if (tool.id === "spreadsheet" && state.action === "csv to xlsx") {
+    source = state.file && /\.csv$/i.test(state.file.name) ? new TextDecoder("utf-8", { fatal: false }).decode(state.file.buffer) : dom.inputArea.value;
+    caption = "What goes into the workbook";
+  } else if (detectText(payload.text ?? "")?.type === "csv") {
+    source = payload.text;
+    caption = payload.note ?? "Result";
+  }
+  if (!source || source.length > 5_000_000) return null;
+  const rows = parseCsv(source, detectDelimiter(source)).filter((row) => row.some((cell) => String(cell ?? "").trim()));
+  if (rows.length < 2) return null;
+  return { rows, caption };
+}
+
+const TABLE_PREVIEW_ROWS = 100;
+
+function renderTable(table) {
+  const [head, ...body] = table.rows;
+  const columns = Math.max(...table.rows.map((row) => row.length));
+  const cell = (value) => escapeHtml(value ?? "");
+  const shown = body.slice(0, TABLE_PREVIEW_ROWS);
+  dom.tablePreview.innerHTML = `<p class="table-caption">${icon("table", 14)}<span>${escapeHtml(table.caption)}</span><span class="meter">${body.length} row${body.length === 1 ? "" : "s"} · ${columns} column${columns === 1 ? "" : "s"}${body.length > shown.length ? ` · first ${shown.length} shown` : ""}</span></p>
+    <div class="table-scroll"><table>
+      <thead><tr><th class="row-n" scope="col">#</th>${Array.from({ length: columns }, (_, index) => `<th scope="col">${cell(head[index])}</th>`).join("")}</tr></thead>
+      <tbody>${shown.map((row, rowIndex) => `<tr><td class="row-n">${rowIndex + 1}</td>${Array.from({ length: columns }, (_, index) => `<td>${cell(row[index])}</td>`).join("")}</tr>`).join("")}</tbody>
+    </table></div>`;
 }
 
 function renderFields() {
@@ -417,9 +502,42 @@ function defaultOptions(tool) {
 
 /* -------------------------------------------------------------- editors */
 
+// Each editor stacks a coloured <pre> under a transparent textarea. Marks are
+// ranges (from JSON Diff) kept with the exact text they were computed for.
+const editorMarks = new WeakMap();
+
+function editorOf(textarea) {
+  return textarea.closest(".editor");
+}
+
+function updateHighlight(textarea) {
+  const editor = editorOf(textarea);
+  const layer = editor?.querySelector(".highlight");
+  if (!layer) return;
+  const value = textarea.value;
+  const saved = editorMarks.get(textarea);
+  const marks = saved && saved.text === value ? saved.marks : [];
+  const wrapped = editor.dataset.wrap === "true";
+  const language = !wrapped && value.length <= HIGHLIGHT_LIMIT ? languageFor(detectText(value)?.type) : null;
+  const on = Boolean(language || marks.length) && !wrapped;
+  editor.dataset.highlight = on ? "on" : "off";
+  const key = `${language}|${marks.length}|${marks.map((mark) => `${mark.start}-${mark.end}${mark.kind}`).join(",")}`;
+  if (!on) { layer.textContent = ""; layer.dataset.key = ""; layer.cachedValue = null; return; }
+  if (layer.cachedValue !== value || layer.dataset.key !== key) {
+    // The trailing space keeps a final empty line the same height as in the textarea.
+    layer.innerHTML = `${highlightHtml(value, language, marks)} `;
+    layer.cachedValue = value;
+    layer.dataset.key = key;
+  }
+  layer.scrollTop = textarea.scrollTop;
+  layer.scrollLeft = textarea.scrollLeft;
+}
+
 function updateGutter(textarea) {
-  const gutter = textarea.parentElement.querySelector(".gutter");
-  if (!gutter || textarea.parentElement.dataset.wrap === "true") return;
+  const editor = editorOf(textarea);
+  const gutter = editor?.querySelector(".gutter");
+  updateHighlight(textarea);
+  if (!gutter || editor.dataset.wrap === "true") return;
   const lines = Math.min(textarea.value.split("\n").length || 1, MAX_GUTTER_LINES);
   if (Number(gutter.dataset.lines) !== lines) {
     gutter.textContent = Array.from({ length: lines }, (_, index) => index + 1).join("\n");
@@ -428,16 +546,53 @@ function updateGutter(textarea) {
   gutter.scrollTop = textarea.scrollTop;
 }
 
+function syncScroll(textarea) {
+  const editor = editorOf(textarea);
+  const gutter = editor?.querySelector(".gutter");
+  const layer = editor?.querySelector(".highlight");
+  if (gutter) gutter.scrollTop = textarea.scrollTop;
+  if (layer) { layer.scrollTop = textarea.scrollTop; layer.scrollLeft = textarea.scrollLeft; }
+}
+
 function updateGutters() {
   for (const area of [dom.inputArea, dom.secondaryArea, dom.outputArea]) updateGutter(area);
+}
+
+/** Marks what changed inside the two JSON Diff editors: removals on the left, additions on the right. */
+function markJsonDiff() {
+  const left = dom.inputArea.value;
+  const right = dom.secondaryArea.value;
+  editorMarks.delete(dom.inputArea);
+  editorMarks.delete(dom.secondaryArea);
+  if (state.tool?.id !== "json-diff" || left.length > HIGHLIGHT_LIMIT || right.length > HIGHLIGHT_LIMIT) return;
+  const leftSpans = jsonValueSpans(left);
+  const rightSpans = jsonValueSpans(right);
+  if (!leftSpans || !rightSpans) return;
+  let changes;
+  try { changes = jsonChanges(left, right); } catch { return; }
+  const leftMarks = [];
+  const rightMarks = [];
+  for (const change of changes) {
+    const before = leftSpans.get(change.path);
+    const after = rightSpans.get(change.path);
+    if (change.kind === "removed" && before) leftMarks.push({ start: before.keyStart, end: before.end, kind: "del" });
+    if (change.kind === "added" && after) rightMarks.push({ start: after.keyStart, end: after.end, kind: "add" });
+    if (change.kind === "changed") {
+      if (before) leftMarks.push({ start: before.start, end: before.end, kind: "del" });
+      if (after) rightMarks.push({ start: after.start, end: after.end, kind: "add" });
+    }
+  }
+  const tidy = (marks) => marks.sort((a, b) => a.start - b.start).filter((mark, index, all) => index === 0 || mark.start >= all[index - 1].end);
+  editorMarks.set(dom.inputArea, { text: left, marks: tidy(leftMarks) });
+  editorMarks.set(dom.secondaryArea, { text: right, marks: tidy(rightMarks) });
 }
 
 function setWrapping(tool) {
   const prose = tool.category === "Text";
   const small = tool.layout === "stack" || tool.layout === "canvas";
-  dom.inputArea.parentElement.dataset.wrap = String(prose || small);
-  dom.secondaryArea.parentElement.dataset.wrap = String(prose);
-  dom.outputArea.parentElement.dataset.wrap = String(prose);
+  editorOf(dom.inputArea).dataset.wrap = String(prose || small);
+  editorOf(dom.secondaryArea).dataset.wrap = String(prose);
+  editorOf(dom.outputArea).dataset.wrap = String(prose);
 }
 
 /* ------------------------------------------------------------ open a tool */
@@ -574,6 +729,8 @@ function layoutPanes() {
 }
 
 function shouldAutoRun() {
+  // A file tool with nothing to read waits for a file instead of reporting that one is missing.
+  if (fileMode(state.tool) && inputHidden(state.tool, state.action) && !state.file) return false;
   return Boolean(state.tool?.live) || inputHidden(state.tool, state.action);
 }
 
@@ -628,6 +785,7 @@ async function run({ silent = false } = {}) {
     else setPreview(false);
 
     renderResult(payload);
+    markJsonDiff();
 
     if (payload.swatches?.length) {
       dom.swatches.hidden = false;
@@ -639,6 +797,7 @@ async function run({ silent = false } = {}) {
     setStatus(`Done locally in ${elapsed < 1 ? elapsed.toFixed(2) : elapsed.toFixed(1)} ms${note}`, "good");
   } catch (error) {
     dom.outputArea.value = "";
+    markJsonDiff();
     dom.swatches.hidden = true;
     setPreview(false);
     dom.previewButton.hidden = true;
@@ -673,8 +832,10 @@ function renderResult(payload) {
   state.rows = payload.rows ?? null;
   state.cardValues = cardValuesFor(payload);
   state.diffLines = diffLinesFor(payload);
+  state.table = state.rows ? null : tableRowsFor(payload);
 
   if (state.diffLines) renderDiff(state.diffLines);
+  if (state.table) renderTable(state.table);
   if (state.rows) {
     dom.report.innerHTML = state.rows.map(renderReportRow).join("");
     dom.cards.hidden = true;
@@ -688,7 +849,7 @@ function renderResult(payload) {
     dom.report.hidden = true;
   }
 
-  const structured = Boolean(state.rows || state.cardValues || state.diffLines);
+  const structured = Boolean(state.rows || state.cardValues || state.diffLines || state.table);
   dom.rawButton.hidden = !structured;
   dom.rawButton.setAttribute("aria-pressed", String(state.rawOpen));
   applyResultView();
@@ -748,6 +909,9 @@ function clearResultViews() {
   state.rows = null;
   state.cardValues = null;
   state.diffLines = null;
+  state.table = null;
+  dom.tablePreview.hidden = true;
+  dom.tablePreview.innerHTML = "";
   dom.report.hidden = true;
   dom.report.innerHTML = "";
   dom.cards.hidden = true;
@@ -755,7 +919,7 @@ function clearResultViews() {
   dom.diff.hidden = true;
   dom.diff.innerHTML = "";
   dom.rawButton.hidden = true;
-  dom.outputArea.parentElement.hidden = false;
+  editorOf(dom.outputArea).hidden = false;
 }
 
 /** Shows exactly one of: preview, report, cards, diff, or the raw text editor. */
@@ -768,11 +932,13 @@ function applyResultView() {
   const showReport = !plain && Boolean(state.rows) && (paired || !showPreview);
   const showCards = !plain && !showPreview && !showReport && Boolean(state.cardValues);
   const showDiff = !plain && !showPreview && !showReport && !showCards && Boolean(state.diffLines);
+  const showTable = !plain && !showPreview && !showReport && !showCards && !showDiff && Boolean(state.table);
+  dom.tablePreview.hidden = !showTable;
   dom.preview.hidden = !showPreview;
   dom.report.hidden = !showReport;
   dom.cards.hidden = !showCards;
   dom.diff.hidden = !showDiff;
-  dom.outputArea.parentElement.hidden = showPreview || showReport || showCards || showDiff;
+  editorOf(dom.outputArea).hidden = showPreview || showReport || showCards || showDiff || showTable;
   dom.outputPane.dataset.view = paired ? "paired" : "single";
 }
 
@@ -803,6 +969,7 @@ function updateMeters() {
   dom.inputMeter.textContent = byteSize(dom.inputArea.value);
   dom.secondaryMeter.textContent = byteSize(dom.secondaryArea.value);
   dom.outputMeter.textContent = byteSize(dom.outputArea.value);
+  if (state.tool) renderFileSteps();
 }
 
 function scheduleLive() {
@@ -845,8 +1012,10 @@ function renderCommandResults(query = "") {
 function chooseCommand(index) {
   const match = state.commandMatches[index];
   if (!match) return;
+  const sent = state.sendText;
   dom.dialog.close();
   if (match.text !== undefined) launch(match.tool.id, match.action, { text: match.text });
+  else if (sent) launch(match.tool.id, null, { text: sent });
   else openTool(match.tool.id);
 }
 
@@ -864,9 +1033,12 @@ function openPalette() {
   closeFlyout();
   renderCommandResults();
   dom.commandInput.value = "";
+  dom.commandInput.placeholder = state.sendText ? "Pick a tool to open the result in…" : "Search every tool, or paste something…";
   if (!dom.dialog.open) dom.dialog.showModal();
   dom.commandInput.focus();
 }
+
+dom.dialog.addEventListener("close", () => { state.sendText = null; });
 
 /* ----------------------------------------------------------------- files */
 
@@ -887,6 +1059,96 @@ async function acceptFile(file) {
   toast(`${file.name} opened locally`);
   await run({ silent: true });
 }
+
+/* --------------------------------------------------------------- send to */
+// Offers the tools that fit the current result, and opens one with the result as its input.
+
+function sendTargets() {
+  const output = dom.outputArea.value;
+  if (!output.trim()) return [];
+  const detection = detectText(output);
+  const seen = new Set([state.tool?.id]);
+  const targets = [];
+  for (const entry of [...suggestTools(detection, TOOLS_BY_ID), ...suggestTools({ type: "text" }, TOOLS_BY_ID)]) {
+    const target = TOOLS_BY_ID.get(entry.tool);
+    if (!target || seen.has(entry.tool) || target.input.hidden || target.id === "audit-logs") continue;
+    seen.add(entry.tool);
+    targets.push({ ...entry, name: target.name, category: target.category });
+    if (targets.length === 6) break;
+  }
+  return { detection, targets };
+}
+
+function openSendMenu() {
+  const result = sendTargets();
+  if (!result.targets?.length) { toast("Run the tool first, then send its result on"); return; }
+  const { detection, targets } = result;
+  dom.sendMenu.innerHTML = `<p class="send-head">Result looks like ${escapeHtml(detection.label)}</p>
+    ${targets.map((target) => `<button type="button" role="menuitem" data-send="${target.tool}" data-action="${escapeHtml(target.action ?? "")}">
+      ${categoryTile(target.category, "small")}<span><strong>${escapeHtml(target.name)}</strong><small>${escapeHtml(target.label)}</small></span>
+    </button>`).join("")}
+    <button type="button" role="menuitem" data-send-search>${icon("search", 14)}<span><strong>Another tool…</strong><small>Search all ${TOOLS.length} tools</small></span></button>`;
+  dom.sendMenu.hidden = false;
+  const box = dom.sendButton.getBoundingClientRect();
+  const width = Math.min(300, window.innerWidth - 16);
+  dom.sendMenu.style.width = `${width}px`;
+  dom.sendMenu.style.left = `${Math.max(8, Math.min(box.right - width, window.innerWidth - width - 8))}px`;
+  const below = box.bottom + 6;
+  const room = window.innerHeight - below;
+  dom.sendMenu.style.top = room > 240 ? `${below}px` : "";
+  dom.sendMenu.style.bottom = room > 240 ? "" : `${window.innerHeight - box.top + 6}px`;
+  dom.sendButton.setAttribute("aria-expanded", "true");
+  dom.sendMenu.querySelector("button")?.focus();
+}
+
+function closeSendMenu({ focus = false } = {}) {
+  if (dom.sendMenu.hidden) return;
+  dom.sendMenu.hidden = true;
+  dom.sendButton.setAttribute("aria-expanded", "false");
+  if (focus) dom.sendButton.focus();
+}
+
+dom.sendButton.addEventListener("click", (event) => {
+  event.stopPropagation();
+  if (dom.sendMenu.hidden) openSendMenu();
+  else closeSendMenu();
+});
+
+dom.sendMenu.addEventListener("click", (event) => {
+  event.stopPropagation();
+  const output = dom.outputArea.value;
+  const search = event.target.closest("[data-send-search]");
+  const choice = event.target.closest("[data-send]");
+  if (!search && !choice) return;
+  closeSendMenu();
+  if (search) {
+    state.sendText = output;
+    openPalette();
+    return;
+  }
+  const from = state.tool?.name;
+  launch(choice.dataset.send, choice.dataset.action || null, { text: output });
+  if (from) toast(`Opened with the result from ${from}`);
+});
+
+dom.sendMenu.addEventListener("keydown", (event) => {
+  const items = [...dom.sendMenu.querySelectorAll("button")];
+  const index = items.indexOf(document.activeElement);
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeSendMenu({ focus: true });
+  }
+});
+
+document.addEventListener("click", (event) => {
+  if (!event.target.closest(".send-to")) closeSendMenu();
+});
+window.addEventListener("resize", () => closeSendMenu());
+document.addEventListener("scroll", (event) => { if (!dom.sendMenu.contains(event.target)) closeSendMenu(); }, { capture: true, passive: true });
 
 /* ----------------------------------------------------------------- wiring */
 
@@ -930,6 +1192,7 @@ document.addEventListener("click", (event) => {
     state.file = null;
     dom.fileInput.value = "";
     renderFileCard();
+    updateMeters();
     toast("File removed");
     return;
   }
@@ -972,7 +1235,7 @@ dom.inputArea.addEventListener("input", () => {
 });
 
 dom.secondaryArea.addEventListener("input", () => { updateMeters(); updateGutter(dom.secondaryArea); scheduleLive(); });
-for (const area of [dom.inputArea, dom.secondaryArea, dom.outputArea]) area.addEventListener("scroll", () => updateGutter(area), { passive: true });
+for (const area of [dom.inputArea, dom.secondaryArea, dom.outputArea]) area.addEventListener("scroll", () => syncScroll(area), { passive: true });
 
 // The key-code tool identifies whatever you press. Tab and Escape are left
 // alone so the field never becomes a keyboard trap.
@@ -1059,6 +1322,7 @@ $("#downloadButton").addEventListener("click", () => {
   toast(`Saving ${name}`);
 });
 dom.previewButton.addEventListener("click", () => setPreview(!state.previewOpen));
+dom.stepDownload.addEventListener("click", () => $("#downloadButton").click());
 dom.rawButton.addEventListener("click", () => {
   state.rawOpen = !state.rawOpen;
   dom.rawButton.setAttribute("aria-pressed", String(state.rawOpen));

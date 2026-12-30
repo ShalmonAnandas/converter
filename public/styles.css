@@ -44,6 +44,11 @@
   --code-key: #a79fff;
   --code-string: #7fd8b4;
   --code-number: #f5b860;
+  --code-literal: #ff8fb1;
+  --code-tag: #6aa8ff;
+  --code-attr: #e7a3ff;
+  --code-comment: #6b7280;
+  --code-punct: #8b93a3;
 
   /* Category hues: icon tiles and rail icons only. */
   --hue-violet: #8f86ff; --hue-teal: #4cc9c0; --hue-amber: #f5b860; --hue-blue: #6aa8ff;
@@ -97,6 +102,11 @@
   --code-key: #5b4fe0;
   --code-string: #137a4e;
   --code-number: #9a5b00;
+  --code-literal: #b4256b;
+  --code-tag: #2563c9;
+  --code-attr: #9333b8;
+  --code-comment: #7b8190;
+  --code-punct: #6b7280;
 
   --hue-violet: #5b4fe0; --hue-teal: #0f7f78; --hue-amber: #9a5b00; --hue-blue: #2563c9;
   --hue-rose: #b4256b; --hue-lime: #4d7c0f; --hue-orchid: #9333b8; --hue-mint: #137a4e;
@@ -677,6 +687,40 @@ input[type="color"] { width: 32px; height: 32px; padding: 2px; border: 1px solid
   overflow: auto;
 }
 .editor textarea::placeholder { color: var(--faint); }
+.editor .code { position: relative; flex: 1; min-width: 0; display: flex; }
+.editor .highlight {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 21px;
+  tab-size: 2;
+  white-space: pre;
+  pointer-events: none;
+  display: none;
+}
+.editor[data-highlight="on"] .highlight { display: block; }
+.editor[data-highlight="on"] textarea { color: transparent; caret-color: var(--text); position: relative; z-index: 1; }
+.editor[data-highlight="on"] textarea::selection { color: transparent; background: var(--accent-soft, rgb(143 134 255 / 0.28)); }
+.highlight mark { border-radius: 3px; color: inherit; box-shadow: 0 0 0 1px currentColor inset; }
+.highlight mark[data-kind="add"] { background: var(--add-soft); color: var(--add); }
+.highlight mark[data-kind="del"] { background: var(--del-soft); color: var(--del); }
+.highlight mark span { color: inherit; }
+.tk-key, .tk-heading { color: var(--code-key); }
+.tk-heading { font-weight: 700; }
+.tk-str { color: var(--code-string); }
+.tk-num { color: var(--code-number); }
+.tk-bool, .tk-null { color: var(--code-literal); }
+.tk-kw { color: var(--code-tag); font-weight: 600; }
+.tk-tag { color: var(--code-tag); }
+.tk-attr { color: var(--code-attr); }
+.tk-comment { color: var(--code-comment); font-style: italic; }
+.tk-punct { color: var(--code-punct); }
+.tk-col0 { color: var(--text); } .tk-col1 { color: var(--code-key); } .tk-col2 { color: var(--code-string); } .tk-col3 { color: var(--code-number); }
 .editor[data-wrap="true"] .gutter { display: none; }
 .editor[data-wrap="true"] textarea { white-space: pre-wrap; font-family: var(--font); font-size: 13.5px; line-height: 1.6; padding: 14px 16px; }
 .panes[data-layout="stack"] #inputPane textarea,
@@ -976,6 +1020,88 @@ dialog#commandDialog::backdrop { background: rgb(0 0 0 / 0.5); }
 
 /* ========================================================= responsive */
 
+/* Send to: the result opens in another tool. Fixed so the pane's clipping can't cut it. */
+.send-to { position: relative; display: inline-flex; }
+.send-menu {
+  position: fixed;
+  z-index: 60;
+  width: 300px;
+  max-height: min(420px, 70vh);
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.28);
+}
+.send-head { margin: 4px 8px 6px; color: var(--faint); font-size: 11.5px; font-weight: 600; }
+.send-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px; background: none; text-align: left; color: var(--muted); }
+.send-menu button:hover, .send-menu button:focus-visible { background: var(--accent-soft); color: var(--text); outline: none; }
+.send-menu strong { display: block; color: var(--text); font-size: 12.5px; }
+.send-menu small { display: block; color: var(--faint); font-size: 11.5px; }
+.send-menu button > svg { flex: none; width: 24px; }
+
+/* File layout: three steps above the panes. */
+.file-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 14px 20px 0;
+  list-style: none;
+}
+.file-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+}
+.file-steps li[data-state="current"] { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.step-n {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.file-steps li[data-state="current"] .step-n { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.file-steps li[data-state="done"] .step-n { border-color: var(--add); color: var(--add); }
+.file-steps li[data-state="done"] .step-n::before { content: "✓"; }
+.file-steps li[data-state="done"] .step-n { font-size: 0; }
+.file-steps li[data-state="done"] .step-n::before { font-size: 12px; }
+.step-text { flex: 1; min-width: 0; }
+.step-text strong { display: block; color: var(--text); font-size: 12.5px; }
+.step-text small { display: block; overflow: hidden; color: var(--faint); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+.file-steps label.button, .file-steps .button { flex: none; cursor: pointer; }
+.file-steps .button[disabled] { opacity: 0.45; cursor: default; }
+.workbench[data-mode="file"] .controls { padding-top: 12px; }
+.workbench[data-mode="file"] .action-bar { padding: 4px; border-radius: 11px; }
+.workbench[data-mode="file"] .action-bar button { padding: 8px 16px; font-size: 13px; }
+.action-bar .arrow { color: var(--accent); font-weight: 700; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Table preview for CSV and workbook results. */
+.table-preview { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.table-caption { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 600; }
+.table-caption .meter { margin-left: auto; }
+.table-scroll { flex: 1; max-height: 520px; overflow: auto; }
+.table-preview table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; font-family: var(--mono); font-size: 12px; }
+.table-preview th, .table-preview td { max-width: 320px; padding: 6px 12px; overflow: hidden; border-bottom: 1px solid var(--line); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.table-preview th { position: sticky; top: 0; z-index: 1; background: var(--sunken); color: var(--text); font-family: var(--font); font-weight: 700; }
+.table-preview td { color: var(--muted); }
+.table-preview tbody tr:hover td { background: var(--hover); color: var(--text); }
+.table-preview .row-n { width: 1%; color: var(--faint); text-align: right; }
+
 @media (max-width: 1180px) {
   .home-top { grid-template-columns: minmax(0, 1fr); }
   .home-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -996,6 +1122,7 @@ dialog#commandDialog::backdrop { background: rgb(0 0 0 / 0.5); }
 
 /* Phones: the rail becomes a bottom tab bar and nothing slides over content. */
 @media (max-width: 767px) {
+  .file-steps { grid-template-columns: minmax(0, 1fr); padding: 12px 14px 0; gap: 8px; }
   :root { --statusbar: 0px; }
   body { font-size: 14px; padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; padding: 0 12px; height: 56px; }
