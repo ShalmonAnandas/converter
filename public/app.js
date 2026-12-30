@@ -699,7 +699,7 @@ const MARKS = { add: "+", remove: "−", change: "~" };
 function renderDiff(lines) {
   const [first, ...rest] = lines;
   const summary = first && /difference|identical|no change|change/i.test(first.text) && first.kind === "same" ? first.text : null;
-  const body = summary ? rest : lines;
+  const body = (summary ? rest : lines).filter((line, index, all) => line.text.trim() || (index > 0 && index < all.length - 1));
   const counts = summary ? summary.split("·").map((part) => part.trim()).filter(Boolean) : [];
   const tone = (part) => (/added|insert/i.test(part) ? "good" : /removed|delet/i.test(part) ? "bad" : /changed/i.test(part) ? "warn" : "");
   dom.diff.innerHTML = `${summary ? `<div class="diff-summary">${counts.map((part) => `<span class="chip" data-tone="${tone(part)}">${escapeHtml(part)}</span>`).join("")}</div>` : ""}
