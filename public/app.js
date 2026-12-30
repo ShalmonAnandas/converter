@@ -1185,7 +1185,7 @@ document.addEventListener("click", (event) => {
   const tab = event.target.closest("[data-tab]");
   if (tab) {
     const which = tab.dataset.tab;
-    if (which === "home") { closeFlyout(); renderTabbar(); return; }
+    if (which === "home") { event.preventDefault(); showHome(); return; }
     if (which === "search") { openPalette(); return; }
     const target = which === "tools" ? "all" : "pinned";
     if (state.flyout === target) closeFlyout(); else openFlyout(target);
