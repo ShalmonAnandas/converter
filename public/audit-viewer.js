@@ -10,9 +10,10 @@ const HIGHLIGHT_LIMIT = 400 * 1024;
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const shown = value => value ? escape(value) : '<span class="audit-muted">—</span>';
 
-/** 2xx good, 4xx warning, 5xx bad; words like SUCCESS or FAILED count too. */
+/** 2xx and 000 good, 4xx warning, 5xx bad; words like SUCCESS or FAILED count too. */
 export function statusTone(status) {
   const value = String(status ?? '').trim();
+  if (value === '000') return 'good';
   const code = Number(value);
   if (value && Number.isInteger(code) && code >= 100 && code < 600) return code >= 500 ? 'bad' : code >= 400 ? 'warn' : code >= 200 && code < 300 ? 'good' : '';
   if (/^(success|ok|done|completed?|true)$/i.test(value)) return 'good';
@@ -72,7 +73,7 @@ export function createAuditViewer(root) {
         <label class="audit-search">${icon('search', 14)}<input data-search type="search" placeholder="Filter operation, service, status, ID…" aria-label="Filter the timeline"></label>
         <div class="chips" role="group" aria-label="Filter by status">
           <button class="chip" type="button" data-status="all" aria-pressed="true">All</button>
-          <button class="chip" type="button" data-status="good" data-tone="good" aria-pressed="false">2xx and success</button>
+          <button class="chip" type="button" data-status="good" data-tone="good" aria-pressed="false">2xx, 000 and success</button>
           <button class="chip" type="button" data-status="warn" data-tone="warn" aria-pressed="false">4xx</button>
           <button class="chip" type="button" data-status="bad" data-tone="bad" aria-pressed="false">5xx and errors</button>
         </div>
