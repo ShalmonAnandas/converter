@@ -167,6 +167,7 @@ export function highlightHtml(text, language, marks = []) {
   const sorted = [...marks].filter((mark) => mark.end > mark.start).sort((a, b) => a.start - b.start);
   let html = "";
   let markIndex = 0;
+  let open = null;
   for (const token of tokens) {
     let position = token.start;
     while (position < token.end) {
@@ -174,11 +175,18 @@ export function highlightHtml(text, language, marks = []) {
       const mark = sorted[markIndex];
       const inside = Boolean(mark) && mark.start <= position;
       const end = inside ? Math.min(token.end, mark.end) : mark ? Math.min(token.end, mark.start) : token.end;
+      // One <mark> spans every run inside its range, so a marked member reads as one box.
+      const wanted = inside ? mark : null;
+      if (open !== wanted) {
+        if (open) html += "</mark>";
+        if (wanted) html += `<mark data-kind="${wanted.kind}">`;
+        open = wanted;
+      }
       const slice = escape(text.slice(position, end));
-      const span = token.cls ? `<span class="tk-${token.cls}">${slice}</span>` : slice;
-      html += inside ? `<mark data-kind="${mark.kind}">${span}</mark>` : span;
+      html += token.cls ? `<span class="tk-${token.cls}">${slice}</span>` : slice;
       position = end;
     }
   }
+  if (open) html += "</mark>";
   return html;
 }

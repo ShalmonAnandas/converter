@@ -718,6 +718,8 @@ function selectAction(next, { run: rerun = true } = {}) {
 
 function runLabel() {
   if (!state.tool || !state.action) return "Run";
+  const target = /^.+? to (.+)$/.exec(state.action);
+  if (fileMode(state.tool) && target) return `Convert to ${target[1].split(" ").map((word) => (FORMAT_WORDS.has(word) ? word.toUpperCase() : word)).join(" ")}`;
   return state.action.replace(/^\w/, (letter) => letter.toUpperCase());
 }
 
@@ -778,6 +780,8 @@ async function run({ silent = false } = {}) {
     dom.outputArea.value = payload.text ?? "";
     dom.outputArea.scrollTop = 0;
     state.download = payload.download ?? null;
+    // A binary file has nothing another tool could read, so it is not offered on.
+    dom.sendButton.hidden = Boolean(state.download && !/^text\/|json|csv|xml|yaml/i.test(state.download.blob?.type ?? ""));
 
     state.previewHtml = payload.html ?? (tool.output.preview ? payload.text ?? "" : "");
     dom.previewButton.hidden = !state.previewHtml;
